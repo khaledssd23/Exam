@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Computer পরীক্ষা</title>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;700&family=Tiro+Bangla&display=swap" rel="stylesheet">
+<style>
+  :root { --ink:#14213d; --blue:#185abd; --desk:#e7edf7; --line:#cfd9ea; --ok:#176b40; --bad:#b3261e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--desk); color:var(--ink); font:17px/1.6 'Hind Siliguri',sans-serif; }
+  header { background:var(--blue); color:#fff; position:sticky; top:0; z-index:2; }
+  .bar { max-width:720px; margin:auto; padding:12px 18px; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  h1 { font:400 1.35rem 'Tiro Bangla',serif; margin:0; }
+  #clock { font-size:1.5rem; font-weight:700; font-variant-numeric:tabular-nums; }
+  #drain { height:5px; width:100%; background:#ffc83d; }
+  header.low { background:var(--bad); }
+  main { max-width:720px; margin:20px auto; padding:0 12px; }
+  .paper { background:#fff; border:1px solid var(--line); border-radius:6px; padding:24px 20px; }
+  label.field { display:block; font-weight:500; margin-bottom:14px; }
+  input[type=text] { display:block; width:100%; padding:11px 12px; font:inherit; border:1.5px solid var(--line); border-radius:6px; margin-top:4px; }
+  button { width:100%; padding:13px; font:700 1.05rem 'Hind Siliguri',sans-serif; color:#fff; background:var(--blue); border:0; border-radius:6px; cursor:pointer; }
+  button:disabled { opacity:.55; cursor:wait; }
+  input:focus-visible, button:focus-visible { outline:3px solid #ffc83d; outline-offset:2px; }
+  fieldset { border:0; border-bottom:1px solid var(--line); margin:0 0 18px; padding:0 0 14px; }
+  legend { font-weight:700; margin-bottom:6px; padding:0; }
+  .opt { display:flex; gap:12px; align-items:center; padding:7px 4px; cursor:pointer; }
+  .opt input { appearance:none; width:22px; height:22px; margin:0; flex:none; border:2px solid var(--blue); border-radius:50%; }
+  .opt input:checked { background:var(--ink); box-shadow:inset 0 0 0 3px #fff; }
+  .msg { color:var(--bad); font-weight:500; min-height:1.6em; margin:10px 0 0; }
+  .score { text-align:center; font:400 3.2rem 'Tiro Bangla',serif; margin:0; }
+  .tally { text-align:center; margin:0 0 22px; }
+  .item { border-top:1px solid var(--line); padding:12px 0; }
+  .item p { margin:0; }
+  .no { color:var(--bad); } .yes { color:var(--ok); font-weight:700; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header id="top">
+  <div class="bar"><h1>Computer ও MS Word পরীক্ষা</h1><span id="clock"></span></div>
+  <div id="drain" hidden></div>
+</header>
+<main>
+  <section class="paper" id="start">
+    <p>মোট ৩০টি প্রশ্ন, প্রতিটিতে ১ নম্বর। শুরু বাটনে চাপলেই সময় গণনা হবে। একবারই পরীক্ষা দেওয়া যাবে।</p>
+    <label class="field">আপনার পুরো নাম<input type="text" id="name" autocomplete="off"></label>
+    <label class="field">ব্যাচ কোড<input type="text" id="batch" autocomplete="off"></label>
+    <button id="startBtn">পরীক্ষা শুরু করুন</button>
+    <p class="msg" id="startMsg" role="alert"></p>
+  </section>
+  <section class="paper" id="exam" hidden>
+    <div id="list"></div>
+    <button id="sendBtn">উত্তর জমা দিন</button>
+    <p class="msg" id="sendMsg" role="alert"></p>
+  </section>
+  <section class="paper" id="result" hidden></section>
+</main>
+<script>
+// নিচের দুই উদ্ধৃতি চিহ্নের মাঝে আপনার Apps Script এর /exec লিংক বসান
+const API_URL = 'PASTE_YOUR_EXEC_LINK_HERE';
+
+function call(body, ok, fail) {
+  fetch(API_URL, { method: 'POST', credentials: 'omit', body: JSON.stringify(body) })
+    .then(r => r.json())
+    .then(ok, fail);
+}
+const $ = id => document.getElementById(id);
+let key, total, endAt, length, timer, asked = false, sending = false;
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+$('startBtn').onclick = () => {
+  $('startBtn').disabled = true;
+  $('startMsg').textContent = 'অপেক্ষা করুন…';
+  call({ action: 'start', name: $('name').value, batch: $('batch').value }, begin, () => {
+    $('startBtn').disabled = false;
+    $('startMsg').textContent = 'সংযোগ পাওয়া যায়নি। আবার চেষ্টা করুন।';
+  });
+};
+
+function saved() {
+  try { return JSON.parse(localStorage.getItem(key)) || []; } catch (e) { return []; }
+}
+
+function answers() {
+  return Array.from({ length: total }, (_, i) => {
+    const c = document.querySelector('input[name="q' + i + '"]:checked');
+    return c ? c.value : null;
+  });
+}
+
+function begin(data) {
+  if (data.error) {
+    $('startBtn').disabled = false;
+    $('startMsg').textContent = data.error;
+    return;
+  }
+  key = data.key; total = data.questions.length;
+  const old = saved();
+  data.questions.forEach((item, i) => {
+    const box = el('fieldset');
+    box.append(el('legend', (i + 1) + '. ' + item.q));
+    item.options.forEach(text => {
+      const row = el('label', '', 'opt');
+      const input = el('input');
+      input.type = 'radio'; input.name = 'q' + i; input.value = text;
+      input.checked = old[i] === text;
+      row.append(input, el('span', text));
+      box.append(row);
+    });
+    $('list').append(box);
+  });
+  $('list').onchange = () => {
+    asked = false;
+    try { localStorage.setItem(key, JSON.stringify(answers())); } catch (e) {}
+  };
+  $('start').hidden = true; $('exam').hidden = false; $('drain').hidden = false;
+  length = Math.max(data.remaining, 1);
+  endAt = Date.now() + length;
+  timer = setInterval(tick, 500);
+  tick();
+  scrollTo(0, 0);
+}
+
+function tick() {
+  const left = Math.max(0, endAt - Date.now());
+  const s = Math.ceil(left / 1000);
+  $('clock').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  $('drain').style.width = (left / length * 100) + '%';
+  $('top').classList.toggle('low', left < 120000);
+  if (!left) { clearInterval(timer); send(); }
+}
+
+$('sendBtn').onclick = () => {
+  const blank = answers().filter(a => !a).length;
+  if (blank && !asked && Date.now() < endAt) {
+    asked = true;
+    $('sendMsg').textContent = blank + 'টি প্রশ্ন বাকি আছে। তবুও জমা দিতে আবার চাপুন।';
+    return;
+  }
+  send();
+};
+
+function send() {
+  if (sending) return;
+  sending = true;
+  $('sendBtn').disabled = true;
+  $('sendMsg').textContent = 'জমা হচ্ছে…';
+  call({ action: 'submit', key: key, answers: answers() }, show, () => {
+    sending = false;
+    $('sendBtn').disabled = false;
+    $('sendMsg').textContent = 'জমা হয়নি। Internet দেখে আবার "উত্তর জমা দিন" চাপুন।';
+  });
+}
+
+function show(r) {
+  clearInterval(timer);
+  if (r.error) { $('sendMsg').textContent = r.error; return; }
+  $('exam').hidden = true; $('drain').hidden = true; $('clock').textContent = '';
+  const out = $('result');
+  out.append(el('p', r.right + ' / ' + r.total, 'score'));
+  out.append(el('p', 'সঠিক ' + r.right + 'টি, ভুল ' + r.wrong + 'টি, উত্তর দেননি ' + r.skipped + 'টি', 'tally'));
+  if (!r.review.length) out.append(el('p', 'অভিনন্দন! সব উত্তর সঠিক হয়েছে।', 'yes'));
+  r.review.forEach(x => {
+    const d = el('div', '', 'item');
+    d.append(el('p', x.no + '. ' + x.q),
+             el('p', 'আপনার উত্তর: ' + (x.given || 'দেননি'), 'no'),
+             el('p', 'সঠিক উত্তর: ' + x.correct, 'yes'));
+    out.append(d);
+  });
+  out.hidden = false;
+  scrollTo(0, 0);
+}
+</script>
+</body>
+</html>
